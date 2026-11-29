@@ -521,7 +521,7 @@
             <img src="${botConfig.avatar}" alt="Team" style="width:32px;height:32px;border-radius:50%;flex-shrink:0;">
             <div style="flex:1;">
                 <div style="font-size:11px;color:#6b7280;margin:0 0 4px 4px;font-weight:600;">${escapeHtml(senderName || botConfig.companyName || 'Team')}</div>
-                <div style="background:white;color:#374151;padding:12px 16px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,0.05);border:1px solid #f3f4f6;margin-bottom:4px;max-width:280px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text)}</div>
+                <div style="display:inline-block;width:fit-content;background:white;color:#374151;padding:12px 16px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,0.05);border:1px solid #f3f4f6;margin-bottom:4px;max-width:280px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text)}</div>
                 <div style="font-size:11px;color:#9ca3af;margin-left:4px;">Just now</div>
             </div>
         `;
