@@ -300,7 +300,19 @@
         treatmentUserEmail = '';
         selectedTreatmentOption = null;
         isInSuggestionFlow = false;
-        
+
+        // A visitor with a live chat in progress goes straight back into it.
+        const savedLiveChat = botConfig.liveChatEnabled === true ? readSavedLiveChat() : null;
+        if (savedLiveChat) {
+            resumeLiveChat(savedLiveChat, showOpeningMessages).then((resumed) => {
+                if (resumed) addLiveChatNotice('Welcome back. Your chat with our team continues below.');
+            });
+            return;
+        }
+        showOpeningMessages();
+    }
+
+    function showOpeningMessages() {
         botConfig.openingMessages.forEach((msg, index) => {
             setTimeout(() => {
                 addBotMessage(msg.text, msg.showAvatar);
@@ -411,6 +423,246 @@
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     }
     
+    // Optional "Chat on WhatsApp" option, shown under the main menu when the bot has a
+    // WhatsApp number (botConfig.whatsappNumber). wa.me takes the international number as
+    // digits only, so strip spaces/+/dashes and a leading 00. It is a plain link, not a
+    // menu option, so clicking it opens WhatsApp in a new tab and leaves the menu in place.
+    function getWhatsAppLink() {
+        const digits = String(botConfig.whatsappNumber || '').replace(/\D/g, '').replace(/^00/, '');
+        return digits.length >= 8 && digits.length <= 15 ? `https://wa.me/${digits}` : '';
+    }
+
+    function whatsAppOptionHTML() {
+        const link = getWhatsAppLink();
+        if (!link) return '';
+        return `
+            <a href="${link}" target="_blank" rel="noopener noreferrer" class="flossy-whatsapp-option"
+               style="display:flex;align-items:center;justify-content:center;gap:8px;background:#25D366;color:white;padding:12px;border-radius:12px;margin-top:4px;margin-bottom:8px;font-size:14px;font-weight:600;text-decoration:none;transition:opacity 0.2s;"
+               onmouseover="this.style.opacity='0.9'" onmouseout="this.style.opacity='1'">
+                💬 Chat on WhatsApp
+            </a>
+        `;
+    }
+
+    // ─── Website live chat ("Talk to an agent") ─────────────────────────────
+    // Shown when the bot has liveChatEnabled. The visitor gives name, email and phone, the
+    // chat starts (which also adds a lead in Flossly and notifies the practice's team), and
+    // from then on the input box sends to the team instead of the bot. Team replies come
+    // from the Bot Builder's Live Chat tab and are picked up by polling. The conversation id
+    // and its secret token are kept in localStorage so a returning visitor continues it.
+    let liveChat = null; // { conversationId, token, lastId, renderedIds:Set, timer }
+    const LIVE_CHAT_STORAGE_KEY = `flossy_livechat_${botId}`;
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function readSavedLiveChat() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(LIVE_CHAT_STORAGE_KEY) || 'null');
+            return saved && saved.conversationId && saved.token ? saved : null;
+        } catch (e) { return null; }
+    }
+
+    function saveLiveChat(session) {
+        try {
+            if (session) localStorage.setItem(LIVE_CHAT_STORAGE_KEY, JSON.stringify(session));
+            else localStorage.removeItem(LIVE_CHAT_STORAGE_KEY);
+        } catch (e) { /* storage blocked: chat still works for this page view */ }
+    }
+
+    async function liveChatRequest(path, body) {
+        const response = await fetch(`${API_BASE}/api/livechat/${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ botId, ...body })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.success === false || (data.code !== undefined && data.code !== 0)) {
+            throw new Error(data.message || data.error || 'Request failed');
+        }
+        return data.data;
+    }
+
+    function liveChatOptionHTML() {
+        if (botConfig.liveChatEnabled !== true) return '';
+        return `
+            <div class="flossy-livechat-option"
+                 style="display:flex;align-items:center;justify-content:center;gap:8px;background:white;color:${botConfig.themeColor};border:1.5px solid ${botConfig.themeColor};padding:12px;border-radius:12px;margin-top:4px;margin-bottom:8px;font-size:14px;font-weight:600;cursor:pointer;transition:opacity 0.2s;"
+                 onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'">
+                🙋 Talk to an agent
+            </div>
+        `;
+    }
+
+    function bindLiveChatOption(optionsDiv) {
+        const el = optionsDiv.querySelector('.flossy-livechat-option');
+        if (!el) return;
+        el.addEventListener('click', () => {
+            optionsDiv.remove();
+            addUserMessage('Talk to an agent');
+            const saved = readSavedLiveChat();
+            if (saved) {
+                resumeLiveChat(saved);
+            } else {
+                showLiveChatForm();
+            }
+        });
+    }
+
+    function addAgentMessage(text, senderName) {
+        chatHistory.push({ role: 'agent', message: text });
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'flossy-slide-in';
+        messageDiv.style.cssText = 'display:flex;gap:12px;margin-bottom:16px;align-items:flex-start;';
+        messageDiv.innerHTML = `
+            <img src="${botConfig.avatar}" alt="Team" style="width:32px;height:32px;border-radius:50%;flex-shrink:0;">
+            <div style="flex:1;">
+                <div style="font-size:11px;color:#6b7280;margin:0 0 4px 4px;font-weight:600;">${escapeHtml(senderName || botConfig.companyName || 'Team')}</div>
+                <div style="background:white;color:#374151;padding:12px 16px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,0.05);border:1px solid #f3f4f6;margin-bottom:4px;max-width:280px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text)}</div>
+                <div style="font-size:11px;color:#9ca3af;margin-left:4px;">Just now</div>
+            </div>
+        `;
+        messagesContainer.appendChild(messageDiv);
+        scrollToBottom();
+    }
+
+    function addLiveChatNotice(html) {
+        const div = document.createElement('div');
+        div.className = 'flossy-slide-in flossy-livechat-notice';
+        div.style.cssText = 'text-align:center;font-size:12px;color:#6b7280;margin:4px 0 16px;';
+        div.innerHTML = html;
+        messagesContainer.appendChild(div);
+        const endLink = div.querySelector('.flossy-livechat-end');
+        if (endLink) endLink.addEventListener('click', endLiveChat);
+        scrollToBottom();
+    }
+
+    function showLiveChatForm() {
+        const formDiv = document.createElement('div');
+        formDiv.className = 'flossy-slide-in';
+        formDiv.style.cssText = 'margin-bottom:16px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:12px;padding:14px;';
+        const inputStyle = 'width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;margin-bottom:8px;font-family:inherit;outline:none;';
+        formDiv.innerHTML = `
+            <div style="font-size:14px;font-weight:600;color:#374151;margin-bottom:10px;">Chat with our team</div>
+            <input class="flossy-lc-name" type="text" placeholder="Your name *" style="${inputStyle}">
+            <input class="flossy-lc-email" type="email" placeholder="Email *" style="${inputStyle}">
+            <input class="flossy-lc-phone" type="tel" placeholder="Phone number *" style="${inputStyle}">
+            <textarea class="flossy-lc-message" rows="2" placeholder="How can we help?" style="${inputStyle}resize:none;"></textarea>
+            <div class="flossy-lc-error" style="display:none;color:#dc2626;font-size:12px;margin-bottom:8px;"></div>
+            <button type="button" class="flossy-lc-start" style="width:100%;background:${botConfig.themeColor};color:white;border:none;padding:11px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">Start chat</button>
+        `;
+        messagesContainer.appendChild(formDiv);
+        scrollToBottom();
+
+        const field = (cls) => formDiv.querySelector(cls);
+        const errorEl = field('.flossy-lc-error');
+        const startBtn = field('.flossy-lc-start');
+        const showError = (msg) => { errorEl.textContent = msg; errorEl.style.display = 'block'; };
+
+        startBtn.addEventListener('click', async () => {
+            const name = field('.flossy-lc-name').value.trim();
+            const email = field('.flossy-lc-email').value.trim();
+            const phone = field('.flossy-lc-phone').value.trim();
+            const message = field('.flossy-lc-message').value.trim();
+            if (!name || !email || !phone) return showError('Please enter your name, email and phone number.');
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showError('Please enter a valid email address.');
+            errorEl.style.display = 'none';
+            startBtn.disabled = true;
+            startBtn.textContent = 'Connecting…';
+            try {
+                const data = await liveChatRequest('start', { name, email, phone, message, pageUrl: window.location.href });
+                formDiv.remove();
+                const session = { conversationId: data.conversationId, token: data.token };
+                saveLiveChat(session);
+                if (message) addUserMessage(message);
+                beginLiveChat(session, data.messages || []);
+                addBotMessage(`Thanks ${name}! You're now chatting with our team. Someone will reply here shortly.`);
+            } catch (err) {
+                startBtn.disabled = false;
+                startBtn.textContent = 'Start chat';
+                showError("Sorry, we couldn't start the chat. Please try again.");
+                console.error('Live chat start failed:', err);
+            }
+        });
+    }
+
+    function beginLiveChat(session, initialMessages) {
+        stopLiveChatPolling();
+        liveChat = { ...session, lastId: 0, renderedIds: new Set(), timer: null };
+        initialMessages.forEach(m => { liveChat.renderedIds.add(m.id); liveChat.lastId = Math.max(liveChat.lastId, m.id); });
+        addLiveChatNotice(`You're chatting with our team · <a href="#" class="flossy-livechat-end" style="color:${botConfig.themeColor};">End chat</a>`);
+        input.placeholder = 'Type a message to our team…';
+        scheduleLiveChatPoll();
+    }
+
+    async function resumeLiveChat(session, onFail = showLiveChatForm) {
+        try {
+            const data = await liveChatRequest('messages', { conversationId: session.conversationId, token: session.token, afterId: 0 });
+            beginLiveChat(session, []);
+            (data.messages || []).forEach(renderLiveChatMessage);
+            return true;
+        } catch (err) {
+            // Conversation gone or token no longer valid: start fresh.
+            saveLiveChat(null);
+            liveChat = null;
+            onFail();
+            return false;
+        }
+    }
+
+    function renderLiveChatMessage(m) {
+        if (!liveChat || liveChat.renderedIds.has(m.id)) return;
+        liveChat.renderedIds.add(m.id);
+        liveChat.lastId = Math.max(liveChat.lastId, m.id);
+        if (m.senderType === 'agent') addAgentMessage(m.message, m.senderName);
+        else addUserMessage(escapeHtml(m.message));
+    }
+
+    function scheduleLiveChatPoll() {
+        if (!liveChat) return;
+        clearTimeout(liveChat.timer);
+        liveChat.timer = setTimeout(pollLiveChat, isOpen ? 4000 : 15000);
+    }
+
+    async function pollLiveChat() {
+        if (!liveChat) return;
+        try {
+            const data = await liveChatRequest('messages', { conversationId: liveChat.conversationId, token: liveChat.token, afterId: liveChat.lastId });
+            (data.messages || []).forEach(renderLiveChatMessage);
+        } catch (err) {
+            console.warn('Live chat poll failed:', err.message);
+        }
+        scheduleLiveChatPoll();
+    }
+
+    function stopLiveChatPolling() {
+        if (liveChat && liveChat.timer) clearTimeout(liveChat.timer);
+    }
+
+    async function sendLiveChatMessage(text) {
+        try {
+            const created = await liveChatRequest('send', { conversationId: liveChat.conversationId, token: liveChat.token, message: text });
+            if (created && created.id) {
+                liveChat.renderedIds.add(created.id);
+                liveChat.lastId = Math.max(liveChat.lastId, created.id);
+            }
+        } catch (err) {
+            addLiveChatNotice("Your message didn't send. Please try again.");
+            console.error('Live chat send failed:', err);
+        }
+    }
+
+    function endLiveChat(e) {
+        if (e) e.preventDefault();
+        stopLiveChatPolling();
+        liveChat = null;
+        saveLiveChat(null);
+        input.placeholder = "Type your question and I'll assist you…";
+        addBotMessage('Chat ended. You can start a new one any time.');
+        setTimeout(showAppointmentOptions, 800);
+    }
+
     function showAppointmentOptions() {
         // General Business mode — show pain points
         if (botConfig.useCase === 'general') {
@@ -468,8 +720,11 @@
                 </div>
             `;
         });
+        optionsHTML += liveChatOptionHTML();
+        optionsHTML += whatsAppOptionHTML();
         optionsDiv.innerHTML = optionsHTML;
         messagesContainer.appendChild(optionsDiv);
+        bindLiveChatOption(optionsDiv);
         scrollToBottom();
 
         optionsDiv.querySelectorAll('.flossy-option').forEach(option => {
@@ -520,8 +775,11 @@
                 </div>
             `;
         });
+        optionsHTML += liveChatOptionHTML();
+        optionsHTML += whatsAppOptionHTML();
         optionsDiv.innerHTML = optionsHTML;
         messagesContainer.appendChild(optionsDiv);
+        bindLiveChatOption(optionsDiv);
         scrollToBottom();
 
         optionsDiv.querySelectorAll('.flossy-painpoint-option').forEach(el => {
@@ -2159,8 +2417,13 @@
     function sendMessage() {
         const message = input.value.trim();
         if (message) {
-            addUserMessage(message);
+            addUserMessage(liveChat ? escapeHtml(message) : message);
             input.value = '';
+
+            if (liveChat) {
+                sendLiveChatMessage(message);
+                return;
+            }
             
             // If AI mode is enabled and NOT in a form flow, use AI chat
             if (aiMode && currentFormStep === -1 && currentCallbackField === -1 && !showTreatmentChat) {

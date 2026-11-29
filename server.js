@@ -972,6 +972,50 @@ app.post('/api/flossly/lead', async (req, res) => {
   }
 });
 
+// ============================================================================
+// WEBSITE LIVE CHAT ("Talk to an agent")
+// Visitor routes are called by widget.js from any website; they carry botId + the
+// conversation token and go to dev or prod by the bot's cached environment.
+// Agent routes are called by the Bot Builder's Live Chat tab with the user's token.
+// Both proxy to the Flossly API's /api/chatbot/liveChat* endpoints.
+// ============================================================================
+
+async function proxyLiveChat(req, res, { method, flosslyPath, withAuth = false }) {
+  try {
+    if (withAuth && !req.headers.authorization) {
+      return res.status(401).json({ success: false, code: -1, message: 'No authorization token provided' });
+    }
+    const apiBase = getApiBaseFromToken(req);
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (withAuth) headers['Authorization'] = req.headers.authorization;
+    const response = await axios({
+      method,
+      url: `${apiBase}/api/chatbot/${flosslyPath}`,
+      data: method === 'GET' ? undefined : req.body,
+      params: method === 'GET' ? req.query : undefined,
+      headers,
+      timeout: 15000,
+    });
+    res.json(response.data);
+  } catch (error) {
+    const data = error.response?.data || {};
+    const message = data.data?.message || data.message || data.statusMessage || error.message || 'Live chat request failed';
+    console.error(`[LIVECHAT] ${flosslyPath} error:`, message);
+    res.status(error.response?.status || 500).json({ success: false, code: -1, message });
+  }
+}
+
+// Visitor (public)
+app.post('/api/livechat/start', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatStart' }));
+app.post('/api/livechat/send', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatSend' }));
+app.post('/api/livechat/messages', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatMessages' }));
+
+// Agent (Bot Builder, logged in)
+app.get('/api/livechat/conversations', (req, res) => proxyLiveChat(req, res, { method: 'GET', flosslyPath: 'liveChatConversations', withAuth: true }));
+app.get('/api/livechat/conversation', (req, res) => proxyLiveChat(req, res, { method: 'GET', flosslyPath: 'liveChatConversation', withAuth: true }));
+app.post('/api/livechat/reply', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatReply', withAuth: true }));
+app.post('/api/livechat/status', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatStatus', withAuth: true }));
+
 // Save bot config to VPS cache (called from Bot Builder after saving to main API)
 app.post('/api/bot-config/:botId', (req, res) => {
   const { botId } = req.params;
