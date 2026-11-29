@@ -1009,6 +1009,7 @@ async function proxyLiveChat(req, res, { method, flosslyPath, withAuth = false }
 app.post('/api/livechat/start', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatStart' }));
 app.post('/api/livechat/send', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatSend' }));
 app.post('/api/livechat/messages', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatMessages' }));
+app.post('/api/livechat/end', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatEnd' }));
 
 // Agent (Bot Builder, logged in)
 app.get('/api/livechat/conversations', (req, res) => proxyLiveChat(req, res, { method: 'GET', flosslyPath: 'liveChatConversations', withAuth: true }));

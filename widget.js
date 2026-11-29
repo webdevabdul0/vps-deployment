@@ -618,6 +618,7 @@
         liveChat.renderedIds.add(m.id);
         liveChat.lastId = Math.max(liveChat.lastId, m.id);
         if (m.senderType === 'agent') addAgentMessage(m.message, m.senderName);
+        else if (m.senderType === 'system') addLiveChatNotice(escapeHtml(m.message));
         else addUserMessage(escapeHtml(m.message));
     }
 
@@ -658,6 +659,11 @@
     function endLiveChat(e) {
         if (e) e.preventDefault();
         stopLiveChatPolling();
+        // Tell the team the visitor left (best effort; the chat ends here either way).
+        if (liveChat) {
+            liveChatRequest('end', { conversationId: liveChat.conversationId, token: liveChat.token })
+                .catch(err => console.warn('Live chat end failed:', err.message));
+        }
         liveChat = null;
         saveLiveChat(null);
         input.placeholder = "Type your question and I'll assist you…";
