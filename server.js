@@ -996,7 +996,7 @@ async function proxyLiveChat(req, res, { method, flosslyPath, withAuth = false }
       headers,
       timeout: 15000,
     });
-    res.json(response.data);
+    res.json(absolutizeAttachmentUrls(response.data, apiBase));
   } catch (error) {
     const data = error.response?.data || {};
     const message = data.data?.message || data.message || data.statusMessage || error.message || 'Live chat request failed';
@@ -1005,7 +1005,65 @@ async function proxyLiveChat(req, res, { method, flosslyPath, withAuth = false }
   }
 }
 
+// Flossly returns attachment urls as app-relative paths (/chatbot-attachments/...); the
+// widget runs on the practice's own site and the builder on builder.flossly.ai, so turn
+// them into full links on the Flossly environment that served them.
+function absolutizeAttachmentUrls(node, apiBase) {
+  if (Array.isArray(node)) {
+    node.forEach((item) => absolutizeAttachmentUrls(item, apiBase));
+  } else if (node && typeof node === 'object') {
+    if (Array.isArray(node.attachments)) {
+      node.attachments.forEach((a) => {
+        if (a && typeof a.url === 'string' && a.url.startsWith('/')) a.url = apiBase + a.url;
+      });
+    }
+    Object.values(node).forEach((value) => {
+      if (value && typeof value === 'object') absolutizeAttachmentUrls(value, apiBase);
+    });
+  }
+  return node;
+}
+
+// Files and pictures: the multipart body is streamed to Flossly untouched (express.json
+// leaves multipart alone). botId is in the path so the environment can be picked before
+// the body is read. Flossly checks each file (type, 10 MB, 5 per message).
+const LIVECHAT_UPLOAD_MAX_BYTES = 55 * 1024 * 1024;
+async function proxyLiveChatUpload(req, res, { flosslyPath, withAuth = false }) {
+  try {
+    if (withAuth && !req.headers.authorization) {
+      return res.status(401).json({ success: false, code: -1, message: 'No authorization token provided' });
+    }
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.startsWith('multipart/form-data')) {
+      return res.status(400).json({ success: false, code: -1, message: 'Expected a file upload' });
+    }
+    if (Number(req.headers['content-length'] || 0) > LIVECHAT_UPLOAD_MAX_BYTES) {
+      return res.status(413).json({ success: false, code: -1, message: 'Files are too large' });
+    }
+    const apiBase = getApiBaseFromToken(req);
+    const headers = { 'Content-Type': contentType, 'Accept': 'application/json' };
+    if (req.headers['content-length']) headers['Content-Length'] = req.headers['content-length'];
+    if (withAuth) headers['Authorization'] = req.headers.authorization;
+    const response = await axios({
+      method: 'POST',
+      url: `${apiBase}/api/chatbot/${flosslyPath}`,
+      data: req,
+      headers,
+      maxBodyLength: LIVECHAT_UPLOAD_MAX_BYTES,
+      maxContentLength: LIVECHAT_UPLOAD_MAX_BYTES,
+      timeout: 120000,
+    });
+    res.json(absolutizeAttachmentUrls(response.data, apiBase));
+  } catch (error) {
+    const data = error.response?.data || {};
+    const message = data.data?.message || data.message || data.statusMessage || error.message || 'Upload failed';
+    console.error(`[LIVECHAT] ${flosslyPath} error:`, message);
+    res.status(error.response?.status || 500).json({ success: false, code: -1, message });
+  }
+}
+
 // Visitor (public)
+app.post('/api/livechat/upload/:botId', (req, res) => proxyLiveChatUpload(req, res, { flosslyPath: 'liveChatUpload' }));
 app.post('/api/livechat/start', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatStart' }));
 app.post('/api/livechat/send', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatSend' }));
 app.post('/api/livechat/messages', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatMessages' }));
@@ -1015,6 +1073,7 @@ app.post('/api/livechat/end', (req, res) => proxyLiveChat(req, res, { method: 'P
 app.get('/api/livechat/conversations', (req, res) => proxyLiveChat(req, res, { method: 'GET', flosslyPath: 'liveChatConversations', withAuth: true }));
 app.get('/api/livechat/conversation', (req, res) => proxyLiveChat(req, res, { method: 'GET', flosslyPath: 'liveChatConversation', withAuth: true }));
 app.post('/api/livechat/reply', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatReply', withAuth: true }));
+app.post('/api/livechat/reply-upload', (req, res) => proxyLiveChatUpload(req, res, { flosslyPath: 'liveChatReplyUpload', withAuth: true }));
 app.post('/api/livechat/status', (req, res) => proxyLiveChat(req, res, { method: 'POST', flosslyPath: 'liveChatStatus', withAuth: true }));
 
 // Save bot config to VPS cache (called from Bot Builder after saving to main API)

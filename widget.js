@@ -252,9 +252,17 @@
     
     // Create input area (visible by default for AI mode)
     const inputArea = document.createElement('div');
-    inputArea.style.cssText = `padding:16px;border-top:1px solid #f3f4f6;background:white;display:flex;width:100%;box-sizing:border-box;`;
+    inputArea.style.cssText = `padding:16px;border-top:1px solid #f3f4f6;background:white;display:flex;width:100%;box-sizing:border-box;position:relative;`;
     inputArea.innerHTML = `
-        <div style="display:flex;gap:12px;align-items:center;width:100%;">
+        <div class="flossy-emoji-panel" style="display:none;position:absolute;left:12px;right:12px;bottom:calc(100% + 6px);background:white;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.12);padding:8px;max-height:200px;overflow-y:auto;z-index:5;"></div>
+        <input class="flossy-file-input" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.mp4,.mov,.webm,.mp3,.m4a" style="display:none;">
+        <div style="display:flex;gap:8px;align-items:center;width:100%;">
+            <button type="button" class="flossy-emoji-btn" aria-label="Add emoji" title="Emoji" style="width:34px;height:34px;border:none;background:transparent;color:#6b7280;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:8px;flex-shrink:0;padding:0;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+            </button>
+            <button type="button" class="flossy-attach-btn" aria-label="Attach a file or picture" title="Attach a file or picture" style="display:none;width:34px;height:34px;border:none;background:transparent;color:#6b7280;cursor:pointer;align-items:center;justify-content:center;border-radius:8px;flex-shrink:0;padding:0;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
             <input class="flossy-input" type="text" placeholder="Type your question and I’ll assist you instantly…" 
                    style="flex:1;padding:12px 16px;border:2px solid #e5e7eb;border-radius:12px;font-size:14px;color:#374151;background:white;outline:none;transition:all 0.2s ease;min-height:42px;width:100%;" />
             <button class="flossy-send-btn" style="width:42px;height:42px;border-radius:12px;background:${botConfig.themeColor};color:white;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.2s ease;transform:scale(1);box-shadow:0 2px 4px rgba(0,0,0,0.1);flex-shrink:0;">
@@ -373,14 +381,15 @@
         scrollToBottom();
     }
     
-    function addUserMessage(text) {
+    function addUserMessage(text, attachmentsHtml = '') {
         chatHistory.push({ role: 'user', message: text });
         const messageDiv = document.createElement('div');
         messageDiv.className = 'flossy-slide-in';
         messageDiv.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:16px;';
         messageDiv.innerHTML = `
-            <div style="max-width:80%;">
-                <div style="background:${botConfig.themeColor};color:white;padding:12px 16px;border-radius:20px;border-radius-top-right:6px;margin-bottom:4px;box-shadow:0 1px 2px rgba(0,0,0,0.1);font-size:14px;">${text}</div>
+            <div style="max-width:80%;display:flex;flex-direction:column;align-items:flex-end;">
+                ${attachmentsHtml}
+                ${text ? `<div style="background:${botConfig.themeColor};color:white;padding:12px 16px;border-radius:20px;border-radius-top-right:6px;margin-bottom:4px;box-shadow:0 1px 2px rgba(0,0,0,0.1);font-size:14px;white-space:pre-wrap;word-break:break-word;">${text}</div>` : ''}
                 <div style="font-size:11px;color:#9ca3af;text-align:right;margin-right:4px;">Just now</div>
             </div>
         `;
@@ -458,6 +467,78 @@
         return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     }
 
+    // Files and pictures in the live chat: pictures show as a preview, other files as a
+    // card with the name and size. Both open in a new tab.
+    const LIVE_CHAT_MAX_FILE_BYTES = 10 * 1024 * 1024;
+    const LIVE_CHAT_MAX_FILES = 5;
+
+    function formatFileSize(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1024) return `${n} B`;
+        if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+        return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function liveChatAttachmentsHTML(attachments) {
+        if (!Array.isArray(attachments) || !attachments.length) return '';
+        return attachments.map(a => {
+            const url = String(a && a.url || '');
+            if (!/^https?:\/\//i.test(url)) return '';
+            const href = escapeHtml(url);
+            const name = escapeHtml(a.name || 'File');
+            if (a.category === 'image') {
+                return `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:4px;"><img src="${href}" alt="${name}" style="display:block;max-width:220px;max-height:220px;border-radius:14px;border:1px solid #e5e7eb;object-fit:cover;"></a>`;
+            }
+            return `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:10px;width:fit-content;max-width:240px;background:white;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin-bottom:4px;text-decoration:none;color:#374151;">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${botConfig.themeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span style="min-width:0;"><span style="display:block;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span><span style="display:block;font-size:11px;color:#9ca3af;">${formatFileSize(a.size)}</span></span>
+            </a>`;
+        }).join('');
+    }
+
+    async function sendLiveChatFiles(fileList) {
+        if (!liveChat) return;
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        if (files.length > LIVE_CHAT_MAX_FILES) {
+            addLiveChatNotice(`You can send up to ${LIVE_CHAT_MAX_FILES} files at a time.`);
+            return;
+        }
+        const tooBig = files.find(f => f.size > LIVE_CHAT_MAX_FILE_BYTES);
+        if (tooBig) {
+            addLiveChatNotice(`${escapeHtml(tooBig.name)} is larger than 10 MB.`);
+            return;
+        }
+        const form = new FormData();
+        form.append('botId', botId);
+        form.append('conversationId', String(liveChat.conversationId));
+        form.append('token', liveChat.token);
+        files.forEach(f => form.append('file', f, f.name));
+
+        const pending = document.createElement('div');
+        pending.style.cssText = 'text-align:right;font-size:12px;color:#6b7280;margin:0 4px 12px;';
+        pending.textContent = files.length === 1 ? `Sending ${files[0].name}…` : `Sending ${files.length} files…`;
+        messagesContainer.appendChild(pending);
+        scrollToBottom();
+        try {
+            const response = await fetch(`${API_BASE}/api/livechat/upload/${encodeURIComponent(botId)}`, { method: 'POST', body: form });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success === false || (data.code !== undefined && data.code !== 0)) {
+                throw new Error(data.message || 'Upload failed');
+            }
+            pending.remove();
+            renderLiveChatMessage(data.data);
+        } catch (err) {
+            pending.remove();
+            addLiveChatNotice(escapeHtml(err.message && err.message !== 'Failed to fetch' ? err.message : "Your file didn't send. Please try again."));
+            console.error('Live chat upload failed:', err);
+        }
+    }
+
+    function setLiveChatInputMode(active) {
+        attachBtn.style.display = active ? 'flex' : 'none';
+    }
+
     function readSavedLiveChat() {
         try {
             const saved = JSON.parse(localStorage.getItem(LIVE_CHAT_STORAGE_KEY) || 'null');
@@ -512,7 +593,7 @@
         });
     }
 
-    function addAgentMessage(text, senderName) {
+    function addAgentMessage(text, senderName, attachments = []) {
         chatHistory.push({ role: 'agent', message: text });
         const messageDiv = document.createElement('div');
         messageDiv.className = 'flossy-slide-in';
@@ -521,7 +602,8 @@
             <img src="${botConfig.avatar}" alt="Team" style="width:32px;height:32px;border-radius:50%;flex-shrink:0;">
             <div style="flex:1;">
                 <div style="font-size:11px;color:#6b7280;margin:0 0 4px 4px;font-weight:600;">${escapeHtml(senderName || botConfig.companyName || 'Team')}</div>
-                <div style="display:inline-block;width:fit-content;background:white;color:#374151;padding:12px 16px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,0.05);border:1px solid #f3f4f6;margin-bottom:4px;max-width:280px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text)}</div>
+                ${liveChatAttachmentsHTML(attachments)}
+                ${text ? `<div style="display:inline-block;width:fit-content;background:white;color:#374151;padding:12px 16px;border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,0.05);border:1px solid #f3f4f6;margin-bottom:4px;max-width:280px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">${escapeHtml(text)}</div>` : ''}
                 <div style="font-size:11px;color:#9ca3af;margin-left:4px;">Just now</div>
             </div>
         `;
@@ -595,6 +677,7 @@
         initialMessages.forEach(m => { liveChat.renderedIds.add(m.id); liveChat.lastId = Math.max(liveChat.lastId, m.id); });
         addLiveChatNotice(`You're chatting with our team · <a href="#" class="flossy-livechat-end" style="color:${botConfig.themeColor};">End chat</a>`);
         input.placeholder = 'Type a message to our team…';
+        setLiveChatInputMode(true);
         scheduleLiveChatPoll();
     }
 
@@ -608,6 +691,7 @@
             // Conversation gone or token no longer valid: start fresh.
             saveLiveChat(null);
             liveChat = null;
+            setLiveChatInputMode(false);
             onFail();
             return false;
         }
@@ -617,9 +701,9 @@
         if (!liveChat || liveChat.renderedIds.has(m.id)) return;
         liveChat.renderedIds.add(m.id);
         liveChat.lastId = Math.max(liveChat.lastId, m.id);
-        if (m.senderType === 'agent') addAgentMessage(m.message, m.senderName);
+        if (m.senderType === 'agent') addAgentMessage(m.message, m.senderName, m.attachments);
         else if (m.senderType === 'system') addLiveChatNotice(escapeHtml(m.message));
-        else addUserMessage(escapeHtml(m.message));
+        else addUserMessage(escapeHtml(m.message), liveChatAttachmentsHTML(m.attachments));
     }
 
     function scheduleLiveChatPoll() {
@@ -666,6 +750,7 @@
         }
         liveChat = null;
         saveLiveChat(null);
+        setLiveChatInputMode(false);
         input.placeholder = "Type your question and I'll assist you…";
         addBotMessage('Chat ended. You can start a new one any time.');
         setTimeout(showAppointmentOptions, 800);
@@ -2421,6 +2506,41 @@
     // Input handling
     const input = inputArea.querySelector('.flossy-input');
     const sendBtn = inputArea.querySelector('.flossy-send-btn');
+    const attachBtn = inputArea.querySelector('.flossy-attach-btn');
+    const fileInput = inputArea.querySelector('.flossy-file-input');
+    const emojiBtn = inputArea.querySelector('.flossy-emoji-btn');
+    const emojiPanel = inputArea.querySelector('.flossy-emoji-panel');
+
+    attachBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+        const files = Array.from(fileInput.files || []);
+        fileInput.value = '';
+        sendLiveChatFiles(files);
+    });
+
+    // Emoji picker: a built-in set (no third-party script, so it works under any site's
+    // content security policy). Clicking one inserts it at the cursor.
+    const WIDGET_EMOJIS = ['😀','😃','😄','😁','😆','😅','😂','🙂','😊','😇','🥰','😍','😘','😋','😜','🤗','🤔','🤭','😐','😏','🙄','😌','😔','😴','😷','🤒','🤕','😎','🥲','😢','😭','😤','😡','😱','😳','🥺','😬','🙃','😉','🤩','👍','👎','👌','✌️','🤞','👏','🙌','🙏','💪','👋','🤝','✋','☝️','👀','🦷','🪥','😁','💬','❤️','🧡','💛','💚','💙','💜','🤍','💔','✨','⭐','🔥','🎉','🎂','🎁','✅','❌','❓','❗','⚠️','📅','⏰','📞','📧','📍','💷','💳','🏥','💊','🩺','☀️','🌸','☕'];
+    emojiPanel.innerHTML = `<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:2px;">${[...new Set(WIDGET_EMOJIS)].map(e => `<button type="button" class="flossy-emoji" style="border:none;background:transparent;font-size:20px;line-height:1;padding:6px 0;cursor:pointer;border-radius:6px;">${e}</button>`).join('')}</div>`;
+    emojiBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        emojiPanel.style.display = emojiPanel.style.display === 'none' ? 'block' : 'none';
+    });
+    emojiPanel.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const btn = e.target.closest('.flossy-emoji');
+        if (!btn) return;
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        input.value = input.value.slice(0, start) + btn.textContent + input.value.slice(end);
+        const caret = start + btn.textContent.length;
+        input.focus();
+        input.setSelectionRange(caret, caret);
+        emojiPanel.style.display = 'none';
+    });
+    chatWindow.addEventListener('click', (e) => {
+        if (emojiPanel.style.display !== 'none' && !emojiPanel.contains(e.target) && e.target !== emojiBtn) emojiPanel.style.display = 'none';
+    });
     
     function sendMessage() {
         const message = input.value.trim();
