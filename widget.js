@@ -183,7 +183,8 @@
         .flossy-submit-btn:disabled{opacity:0.6;cursor:not-allowed;transform:none}
         .flossy-close-btn:hover{background:rgba(255,255,255,0.3) !important}
         .flossy-send-btn:hover{transform:scale(1.05);box-shadow:0 4px 8px rgba(0,0,0,0.15) !important}
-        .flossy-input:focus{border-color:${botConfig.themeColor} !important;box-shadow:0 0 0 2px ${botConfig.themeColor}20 !important;transform:scale(1.01) !important}
+        .flossy-input-field:focus-within{border-color:${botConfig.themeColor} !important;box-shadow:0 0 0 2px ${botConfig.themeColor}20 !important}
+        .flossy-field-icon:hover{color:${botConfig.themeColor} !important;background:#f3f4f6 !important}
         .flossy-send-btn:hover{transform:scale(1.05) !important;box-shadow:0 2px 6px rgba(0,0,0,0.15) !important}
     `;
     
@@ -257,14 +258,16 @@
         <div class="flossy-emoji-panel" style="display:none;position:absolute;left:12px;right:12px;bottom:calc(100% + 6px);background:white;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.12);padding:8px;max-height:200px;overflow-y:auto;z-index:5;"></div>
         <input class="flossy-file-input" type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.mp4,.mov,.webm,.mp3,.m4a" style="display:none;">
         <div style="display:flex;gap:8px;align-items:center;width:100%;">
-            <button type="button" class="flossy-emoji-btn" aria-label="Add emoji" title="Emoji" style="width:34px;height:34px;border:none;background:transparent;color:#6b7280;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:8px;flex-shrink:0;padding:0;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
-            </button>
-            <button type="button" class="flossy-attach-btn" aria-label="Attach a file or picture" title="Attach a file or picture" style="display:none;width:34px;height:34px;border:none;background:transparent;color:#6b7280;cursor:pointer;align-items:center;justify-content:center;border-radius:8px;flex-shrink:0;padding:0;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-            </button>
-            <input class="flossy-input" type="text" placeholder="Type your question and I’ll assist you instantly…" 
-                   style="flex:1;padding:12px 16px;border:2px solid #e5e7eb;border-radius:12px;font-size:14px;color:#374151;background:white;outline:none;transition:all 0.2s ease;min-height:42px;width:100%;" />
+            <div class="flossy-input-field" style="flex:1;min-width:0;display:flex;align-items:center;gap:2px;border:2px solid #e5e7eb;border-radius:12px;background:white;padding:0 6px 0 0;min-height:42px;box-sizing:border-box;transition:all 0.2s ease;">
+                <input class="flossy-input" type="text" placeholder="Type your question and I’ll assist you instantly…" 
+                       style="flex:1;min-width:0;padding:10px 6px 10px 14px;border:none;border-radius:12px;font-size:14px;color:#374151;background:transparent;outline:none;width:100%;box-shadow:none;" />
+                <button type="button" class="flossy-emoji-btn flossy-field-icon" aria-label="Add emoji" title="Emoji" style="width:26px;height:26px;border:none;background:transparent;color:#9ca3af;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:6px;flex-shrink:0;padding:0;">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+                </button>
+                <button type="button" class="flossy-attach-btn flossy-field-icon" aria-label="Attach a file or picture" title="Attach a file or picture" style="display:none;width:26px;height:26px;border:none;background:transparent;color:#9ca3af;cursor:pointer;align-items:center;justify-content:center;border-radius:6px;flex-shrink:0;padding:0;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                </button>
+            </div>
             <button class="flossy-send-btn" style="width:42px;height:42px;border-radius:12px;background:${botConfig.themeColor};color:white;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.2s ease;transform:scale(1);box-shadow:0 2px 4px rgba(0,0,0,0.1);flex-shrink:0;">
                 <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="stroke-width:2.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" transform="rotate(90 12 12)"/>
