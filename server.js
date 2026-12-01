@@ -228,10 +228,10 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve widget.js with aggressive caching
+// Serve widget.js; browsers revalidate each load (ETag gives a cheap 304) so updates show at once
 app.get('/widget.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=7200'); // 1hr browser, 2hr CDN
+  res.setHeader('Cache-Control', 'public, no-cache');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Vary', 'Accept-Encoding');
